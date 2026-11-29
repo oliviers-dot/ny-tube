@@ -15,12 +15,18 @@ dans l'esprit de scanpaname.com. Site : https://oliviers-dot.github.io/ny-tube/
 - **Direct** : les flux sont interrogés toutes les 10 s ; un flux inchangé est ignoré (les rames
   continuent de rouler sans à-coup), un flux en erreur garde ses dernières données. Le direct se met
   en pause quand l'onglet est caché et repart dès qu'on revient.
-- **Panneau de ligne** : en allumant une ligne, son trajet complet, ses rames dans chaque sens et
-  l'état du trafic (alertes MTA) s'affichent. Avec plusieurs lignes allumées, des onglets en haut du
-  panneau passent de l'une à l'autre.
+- **Interface** : à gauche, le panneau Lignes / Trajet et les vues ; à droite, le détail de la ligne,
+  de la rame ou de la station sélectionnée (plus de fenêtres flottantes). « Retour » revient à la ligne.
+- **Rames** : caisses inox ceinturées d'un bandeau à la couleur de la ligne et contour noir, orientées
+  le long de la voie ; une traînée blanche montre le chemin parcouru dans les 40 dernières secondes.
+- **Trajet** : station de départ, station d'arrivée (recherche avec correspondances regroupées), puis
+  les prochains trains directs ou avec une correspondance, calculés sur les prévisions MTA en direct.
+  Gros compte à rebours et verdict « faut-il courir ? » selon le temps de marche jusqu'à la station
+  (marge = départ − marche − 1 min pour le quai ; en courant ≈ 60 % du temps de marche).
 - **Vues** : Plan, 3D (bâtiments en relief, rames en volume, glisser pour tourner), Sous-sol et
   Cabine (vue du conducteur).
-- Liens directs : `?lines=A,C,E&rail=LIRR:1,MNR` (branche ou compagnie entière), `?mode=3d`, `?mode=cab`.
+- Liens directs : `?lines=A,C,E&rail=LIRR:1,MNR` (branche ou compagnie entière), `?from=127&to=A41`
+  (trajet, identifiants de station GTFS), `?mode=3d`, `?mode=cab`.
 
 ## Lancer en local
 

@@ -10,6 +10,7 @@ Produit :
   stations  : stations « parent » (id, nom, lat, lon, lignes desservies)
   shapes    : tracé simplifié de chaque gabarit de ligne (pour dessiner les lignes)
   patterns  : clé de gabarit (ex. "1..S03R") -> suite ordonnée de stations
+  transfers : correspondances entre stations, avec temps minimal de changement
   segments  : "A>B" -> {p: polyligne entre A et B suivant le tracé, t: temps de parcours médian (s)}
 """
 import csv, json, math, os, statistics, sys
@@ -128,8 +129,16 @@ for key, sid in pattern_shape.items():
         simp = pts[::2] + ([pts[-1]] if len(pts) % 2 == 0 else [])
         draw[sid] = {'route': r, 'p': [[round(x, 5), round(y, 5)] for x, y in simp]}
 
+# --- correspondances entre stations (pour le calculateur de trajet) : de -> [[vers, temps mini (s)]]
+transfers = defaultdict(list)
+for t in rows('transfers.txt'):
+    a, b = t['from_stop_id'], t['to_stop_id']
+    if a != b and a in stops and b in stops and stops[a]['routes'] and stops[b]['routes']:
+        transfers[a].append([b, int(t['min_transfer_time'] or 180)])
+
 out_obj = {
     'routes': routes,
+    'transfers': transfers,
     'stations': [dict(v, routes=sorted(v['routes'])) for v in stops.values() if v['routes']],
     'shapes': list(draw.values()),
     'patterns': patterns,

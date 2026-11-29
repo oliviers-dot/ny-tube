@@ -6,51 +6,74 @@
 <title>NY Tube</title>
 <meta name="description" content="Le métro de New York, LIRR et Metro-North en temps réel sur une carte du grand Manhattan.">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=202611262350">
+<link rel="stylesheet" href="style.css?v=202611291500">
 </head>
 <body>
 <div id="map"></div>
 
-<aside id="panel" class="sign">
-  <header>
+<!-- Panneau de gauche : en-tête, onglets Lignes / Trajet, vues -->
+<aside id="side" class="sign">
+  <header class="side-head">
     <h1>NY Tube</h1>
     <div id="clock">--:--</div>
     <button id="collapse" aria-label="Replier le panneau" title="Replier / déplier">▾</button>
   </header>
-  <div id="stats"><span><b id="count">0</b> subway</span><span><b id="countRail">0</b> trains LIRR / MNR</span></div>
+  <div id="stats"><span><b id="count">0</b> subway</span><span><b id="countRail">0</b> LIRR / MNR</span><span><b id="countMoving">0</b> en marche</span></div>
   <div id="status">Chargement…</div>
 
-  <p id="emptyHint">Tout est éteint. Allume les lignes qui t'intéressent : leurs rames passent en direct.</p>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="lines" class="on">Lignes</button>
+    <button role="tab" data-tab="trip">Trajet</button>
+  </nav>
 
-  <h2>Subway <span class="acts"><button id="allSub">Tout</button><button id="noneSub">Aucun</button></span></h2>
-  <div id="legend"></div>
+  <section id="tab-lines" class="tab-body">
+    <p id="emptyHint">Tout est éteint. Allume les lignes qui t'intéressent : leurs rames passent en direct.</p>
+    <h2>Subway <span class="acts"><button id="allSub">Tout</button><button id="noneSub">Aucun</button></span></h2>
+    <div id="legend"></div>
+    <h2>Regional Rail <small>clic : une branche</small></h2>
+    <div id="rail-legend"></div>
+  </section>
 
-  <h2>Regional Rail <small>clic : une branche</small></h2>
-  <div id="rail-legend"></div>
+  <section id="tab-trip" class="tab-body hidden">
+    <div class="trip-form">
+      <div class="field"><label for="tripFrom">Départ</label><input id="tripFrom" autocomplete="off" placeholder="Station de départ" spellcheck="false"><div class="sugg" id="suggFrom"></div></div>
+      <button id="tripSwap" title="Inverser" aria-label="Inverser départ et arrivée">⇅</button>
+      <div class="field"><label for="tripTo">Arrivée</label><input id="tripTo" autocomplete="off" placeholder="Station d'arrivée" spellcheck="false"><div class="sugg" id="suggTo"></div></div>
+    </div>
+    <div id="tripOut"><p class="muted">Choisis une station de départ et d'arrivée : les prochains trains s'affichent avec un compte à rebours, à partir des prévisions MTA en direct.</p></div>
+  </section>
 
-  <h2>Vue</h2>
-  <div class="modes" role="group" aria-label="Mode de vue">
-    <button data-mode="plan" class="on">Plan</button>
-    <button data-mode="3d">3D</button>
-    <button data-mode="under">Sous-sol</button>
-    <button data-mode="cab">Cabine</button>
-  </div>
-  <p class="foot">Positions métro estimées à partir des prévisions d'arrivée MTA, trains régionaux par GPS. Données : MTA, en direct.</p>
+  <footer class="side-foot">
+    <div class="modes" role="group" aria-label="Mode de vue">
+      <button data-mode="plan" class="on">Plan</button>
+      <button data-mode="3d">3D</button>
+      <button data-mode="under">Sous-sol</button>
+      <button data-mode="cab">Cabine</button>
+    </div>
+    <p class="foot">Métro : positions estimées depuis les prévisions d'arrivée MTA. LIRR et MNR : GPS. Données MTA en direct.</p>
+  </footer>
 </aside>
 
-<aside id="line-panel" class="sign closed" aria-live="polite">
-  <button class="close" id="lineClose" aria-label="Fermer">×</button>
-  <div id="lineTabs"></div>
-  <header id="lineHead"></header>
-  <div id="lineStatus"></div>
-  <div id="lineAlerts"></div>
-  <div class="strip-head"><span>▲ Uptown</span><span id="lineCounts"></span><span>Downtown ▼</span></div>
-  <div id="strip"></div>
+<!-- Panneau de droite : ligne, rame ou station sélectionnée -->
+<aside id="detail" class="sign closed" aria-live="polite">
+  <div class="detail-bar">
+    <button id="detailBack" class="hidden" aria-label="Retour">‹ Retour</button>
+    <span></span>
+    <button id="detailClose" aria-label="Fermer">×</button>
+  </div>
+  <div id="lineView" class="hidden">
+    <div id="lineTabs"></div>
+    <header id="lineHead"></header>
+    <div id="lineStatus"></div>
+    <div id="lineAlerts"></div>
+    <div class="strip-head"><span>▲ Uptown</span><span id="lineCounts"></span><span>Downtown ▼</span></div>
+    <div id="strip"></div>
+  </div>
+  <div id="infoView" class="hidden"></div>
 </aside>
 
 <div id="cab-frame" aria-hidden="true"></div>
 <div id="hint" class="closed">Glisser : tourner et incliner · Maj + glisser : se déplacer</div>
-<aside id="card" class="sign closed" aria-live="polite"></aside>
 <div id="toast" class="closed" role="status"></div>
 <div id="cab-hud" class="sign closed">
   <div id="cabInfo"></div>
@@ -61,7 +84,7 @@
 </div>
 
 <script src="vendor/maplibre-gl.js"></script>
-<script src="lib/gtfsrt.js?v=202611262350"></script>
-<script src="app.js?v=202611262350"></script>
+<script src="lib/gtfsrt.js?v=202611291500"></script>
+<script src="app.js?v=202611291500"></script>
 </body>
 </html>
