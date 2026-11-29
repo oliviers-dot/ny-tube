@@ -1344,9 +1344,16 @@ function plan(now) {
     if (o.dep > now + 2 * 3600) break;
   }
   // pas (ou plus) de trajet dans l'horizon des prévisions : réseau théorique recalé sur les vrais trains
-  if (!opts.length) {
+  // et aussi quand le réseau théorique trouve nettement plus rapide : les prévisions MTA ne couvrent pas encore les
+  // trains qui partiront dans une heure (ex. Larchmont → Roosevelt Island : 4/5/6 jusqu'à 59 St puis F, plutôt
+  // que le seul F déjà annoncé, qui fait le tour par Bleecker St)
+  {
     const legs = staticRoute(now, A, B);
-    if (legs && legs.length) opts.push(mkOpt(legs, A, B));
+    if (legs && legs.length) {
+      const o = mkOpt(legs, A, B), bestArr = Math.min(...opts.map((x) => x.arr));
+      const sig = legs.map((l) => l.id).join('+');
+      if (!seen.has(sig) && (!opts.length || o.arr < bestArr - 300)) opts.push(o);
+    }
   }
   // même dernier train : on garde le départ le plus tardif ; puis on écarte ce qu'on ne peut plus attraper
   const lastLeg = new Map();
@@ -1702,9 +1709,9 @@ async function geocode(q) {
         const sub = [p.name && street ? street : '', area !== name ? area : '', p.city && p.city !== area ? p.city : ''].filter(Boolean).join(', ');
         return { geo: true, name, sub, lon, lat, ids: [], lines: [] };
       }).filter((g) => { const k = g.name + '|' + g.sub; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 4);
+      geoCache.set(q, out); // on ne garde en cache que les vraies réponses, pas les échecs réseau
     }
   } catch (e) { console.warn('géocodage', e); }
-  geoCache.set(q, out);
   return out;
 }
 const ptKey = (p) => (!p ? null : p.geo ? `@${p.lat.toFixed(5)},${p.lon.toFixed(5)},${p.name}` : p.ids[0]);
