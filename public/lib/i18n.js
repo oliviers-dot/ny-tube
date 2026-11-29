@@ -37,6 +37,7 @@ const I18N = {
     allOn: 'tout allumer', allOff: 'tout éteindre', off: 'éteindre', lang: 'EN',
     changeIn: 'Correspondance dans la station ({0} min à pied) · {1} min avant le train suivant',
     transfers: '{0} corresp.', take: 'Prends', getOffAt: 'Descends à {0}', arriveAt: 'Arrivée à {0}', estimated: 'horaire estimé',
+    nearest: 'Stations les plus proches de toi', walkMin: 'env. {0} min à pied', nearHint: 'Clique sur une station pour en faire ton départ.',
     estNote: 'Une partie du trajet dépasse l\'horizon des prévisions MTA : ces horaires sont estimés d\'après le réseau théorique.',
   },
   en: {
@@ -75,6 +76,7 @@ const I18N = {
     allOn: 'turn all on', allOff: 'turn all off', off: 'turn off', lang: 'FR',
     changeIn: 'Transfer inside the station ({0} min walk) · {1} min until the next train',
     transfers: '{0} transfer(s)', take: 'Take', getOffAt: 'Get off at {0}', arriveAt: 'Arrive at {0}', estimated: 'estimated time',
+    nearest: 'Stations nearest to you', walkMin: 'about {0} min walk', nearHint: 'Click a station to make it your departure.',
     estNote: 'Part of this trip is beyond the MTA prediction horizon: those times are estimated from the scheduled network.',
   },
 };

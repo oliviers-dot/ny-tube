@@ -1084,10 +1084,15 @@ const planning = () => !!(trip.from && trip.to);
 const isRail = (id) => /^(LIRR|MNR):/.test(id);
 const placeName = (id) => (places[id] || {}).name || id;
 
+// Grand Central Madison (LIRR) sous Grand Central (MNR, métro) ; Broadway Junction ; Yankee Stadium ; Far Rockaway
+const LINKS = [['LIRR:349', 'MNR:1'], ['LIRR:349', '631'], ['LIRR:349', '723'], ['LIRR:349', '901'],
+  ['LIRR:50', 'A51'], ['LIRR:50', 'L22'], ['LIRR:50', 'J27'], ['MNR:622', '414'], ['MNR:622', 'D11'], ['LIRR:65', 'H11']];
+const RENAME = { 'LIRR:349': 'Grand Central Madison' };
+const COMPLEX_NAME = { 'MNR:1': 'Grand Central' }; // métro 42 St + Metro-North + LIRR (Madison) sous un seul nom
 function buildComplexes() {
   // lieux : stations de métro + gares LIRR / MNR ("LIRR:237")
   for (const st of S.stations) places[st.id] = { id: st.id, name: st.name, lon: st.lon, lat: st.lat, lines: st.routes.map(group).filter((g) => ORDER.includes(g)) };
-  for (const [ag, list] of Object.entries(R.stations)) for (const [id, [name, lon, lat]] of Object.entries(list)) places[ag + ':' + id] = { id: ag + ':' + id, name, lon, lat, lines: [ag], ag };
+  for (const [ag, list] of Object.entries(R.stations)) for (const [id, [name, lon, lat]] of Object.entries(list)) places[ag + ':' + id] = { id: ag + ':' + id, name: RENAME[ag + ':' + id] || name, lon, lat, lines: [ag], ag };
   const parent = {};
   const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
   const join = (a, b) => { parent[find(a)] = find(b); };
@@ -1102,6 +1107,12 @@ function buildComplexes() {
     const d = seglen([r.lon, r.lat], [p.lon, p.lat]) * M_LAT;
     if (d < 260) { join(r.id, p.id); const w = Math.round(150 + d / 1.2); walkLink.set(r.id + '|' + p.id, w); walkLink.set(p.id + '|' + r.id, w); }
   }
+  // grandes gares un peu plus éloignées de leur station de métro, mais reliées par des couloirs ou à quelques minutes à pied
+  for (const [a, b] of LINKS) if (places[a] && places[b]) {
+    join(a, b);
+    const w = Math.round(150 + seglen([places[a].lon, places[a].lat], [places[b].lon, places[b].lat]) * M_LAT / 1.2);
+    walkLink.set(a + '|' + b, w); walkLink.set(b + '|' + a, w);
+  }
   const groups = {};
   for (const id of Object.keys(places)) (groups[find(id)] = groups[find(id)] || []).push(id);
   complexes = Object.values(groups).map((ids) => {
@@ -1109,7 +1120,8 @@ function buildComplexes() {
     const names = [...new Set(byLines.map((id) => places[id].name))];
     const lines = [...new Set(ids.flatMap((id) => places[id].lines))].sort((a, b) => lineRank(a) - lineRank(b));
     const xs = ids.map((id) => places[id]);
-    const c = { ids, name: names.slice(0, 2).join(' / '), lines, key: norm(names.join(' ')),
+    const fixed = ids.map((id) => COMPLEX_NAME[id]).find(Boolean);
+    const c = { ids, name: fixed || names.slice(0, 2).join(' / '), lines, key: norm(names.join(' ')),
       lon: xs.reduce((a, p) => a + p.lon, 0) / xs.length, lat: xs.reduce((a, p) => a + p.lat, 0) / xs.length };
     for (const id of ids) complexOf[id] = c;
     return c;
@@ -1549,6 +1561,8 @@ function animTrip(ts) {
 }
 
 // ---------- « Je suis ici » : station (ou gare) la plus proche, temps de marche estimé
+// « Je suis ici » : indique seulement les stations les plus proches de l'utilisateur (sans toucher au trajet).
+// Un clic sur l'une d'elles la prend comme départ.
 function locateMe() {
   const btn = document.getElementById('tripMe');
   if (!navigator.geolocation) return toast(T('geoNo'));
@@ -1556,17 +1570,23 @@ function locateMe() {
   navigator.geolocation.getCurrentPosition((pos) => {
     btn.classList.remove('busy');
     const me = [pos.coords.longitude, pos.coords.latitude];
-    let best = null, bd = Infinity;
-    for (const c of complexes) { const d = seglen(me, [c.lon, c.lat]) * M_LAT; if (d < bd) { bd = d; best = c; } }
-    if (!best || bd > 5000) { toast(T('geoFar')); return; }
+    const near = complexes.map((c) => [seglen(me, [c.lon, c.lat]) * M_LAT, c]).sort((a, b) => a[0] - b[0]);
+    if (!near.length || near[0][0] > 5000) { toast(T('geoFar')); return; }
     trip.me = me;
     map.getSource('me').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: me } }] });
-    trip.from = best;
-    trip.walk = Math.max(1, Math.ceil(bd * 1.25 / 80)); // ~80 m/min, détours de rue compris
-    store('nytube.walk', trip.walk);
-    tripChanged();
-    document.getElementById('tripNote').textContent = T('geoFound', best.name, Math.round(bd / 10) * 10, trip.walk);
-    map.flyTo({ center: me, zoom: Math.max(map.getZoom(), 15), duration: 1200 });
+    // les 3 plus proches, plus la gare LIRR / MNR la plus proche si elle n'y est pas déjà
+    const pick = near.slice(0, 3);
+    const rail = near.find(([, c]) => c.lines.some((g) => g === 'LIRR' || g === 'MNR'));
+    if (rail && !pick.includes(rail) && rail[0] < 8000) pick.push(rail);
+    const note = document.getElementById('tripNote');
+    note.innerHTML = `<b>${T('nearest')}</b>` + pick.map(([d, c], k) => {
+      const m = Math.round(d / 10) * 10, min = Math.max(1, Math.round(d * 1.25 / 80));
+      return `<button class="near" data-k="${k}"><span class="nm">${esc(c.name)}</span> <span class="ln">${c.lines.map((g) => lineBadge(g)).join('')}</span><span class="dd">${m < 1000 ? m + ' m' : (m / 1000).toFixed(1) + ' km'} · ${T('walkMin', min)}</span></button>`;
+    }).join('') + `<small>${T('nearHint')}</small>`;
+    note.querySelectorAll('.near').forEach((b) => { b.onclick = () => { trip.from = pick[+b.dataset.k][1]; tripChanged(); }; });
+    const bb = new maplibregl.LngLatBounds(me, me);
+    bb.extend([pick[0][1].lon, pick[0][1].lat]);
+    map.fitBounds(bb, { padding: 120, maxZoom: 16, duration: 1200 });
   }, (err) => { btn.classList.remove('busy'); toast(err.code === 1 ? T('geoDenied') : T('geoErr')); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
 }
 

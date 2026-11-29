@@ -253,3 +253,11 @@ body.detail-open .maplibregl-ctrl-top-right { right: var(--detail); }
 .steps .ride .act { font-weight: 700; color: #fff; }
 .est { font-size: 10.5px; color: var(--warn); border: 1px solid var(--warn); border-radius: 8px; padding: 0 5px; }
 .est-note { font-size: 11px; color: var(--warn); margin: 8px 0 0; }
+/* « Je suis ici » : stations les plus proches */
+#tripNote b { display: block; color: #fff; font-size: 12px; margin-bottom: 4px; }
+#tripNote .near { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; width: 100%; text-align: left; background: #1d1f22; border: 1px solid #2c2f33; border-radius: 6px; padding: 6px 8px; margin: 3px 0; color: #fff; cursor: pointer; font: inherit; }
+#tripNote .near:hover { border-color: #9fc4ff; }
+#tripNote .near .nm { font-weight: 600; font-size: 12.5px; }
+#tripNote .near .ln { display: inline-flex; gap: 2px; }
+#tripNote .near .dd { flex-basis: 100%; color: #9aa0a6; font-size: 11px; }
+#tripNote small { display: block; color: #9aa0a6; margin-top: 2px; }
