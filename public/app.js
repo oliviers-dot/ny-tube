@@ -1331,6 +1331,11 @@ function plan(now) {
   const lastLeg = new Map();
   for (const o of opts) { const k = o.legs[o.legs.length - 1].id, b = lastLeg.get(k); if (!b || o.dep > b.dep) lastLeg.set(k, o); }
   let keep = opts.filter((o) => lastLeg.get(o.legs[o.legs.length - 1].id) === o);
+  // pas d'aller-retour : une correspondance plus loin de l'arrivée que le départ lui-même (ex. remonter à Harrison pour
+  // reprendre un express vers Grand Central) n'est gardée que s'il n'y a rien d'autre
+  const dB = (id) => { const p = places[id], c = trip.to; return p ? seglen([p.lon, p.lat], [c.lon, c.lat]) * M_LAT : 0; };
+  const back = (o) => o.legs.length > 1 && o.legs.slice(1).some((l) => dB(l.from) > dB(o.legs[0].from) + 800);
+  if (keep.some((o) => !back(o))) keep = keep.filter((o) => !back(o));
   const reach = keep.filter((o) => verdict(o.dep, now).cls !== 'late');
   if (reach.length) keep = reach;
   return keep.sort((a, b) => a.dep - b.dep || a.arr - b.arr).slice(0, 5);
