@@ -1176,7 +1176,7 @@ function buildConns(now) {
 
 function csa(start, A, B) {
   const ready = new Map(), arr = new Map(), boarded = new Map();
-  for (const s of A) ready.set(s, { t: start, lab: null });
+  for (const [s, w] of A) ready.set(s, { t: start + w, lab: null });
   let best = Infinity, bestLab = null;
   for (const [d, r, from, to, tr, i] of conns) {
     if (d < start) continue;
@@ -1191,7 +1191,7 @@ function csa(start, A, B) {
     if (r >= (arr.get(to) ?? Infinity)) continue;
     arr.set(to, r);
     const L = { tr, b, j: i + 1 };
-    if (B.has(to)) { if (r < best) { best = r; bestLab = L; } continue; }
+    if (B.has(to)) { const tot = r + B.get(to); if (tot < best) { best = tot; bestLab = L; } if (!B.get(to)) continue; }
     const c = complexOf[to];
     for (const Y of c ? c.ids : [to]) {
       const rt = r + transferTime(to, Y), cur = ready.get(Y);
@@ -1236,16 +1236,17 @@ function staticRoute(start, A, B) {
   // Dijkstra sur des états « à pied à la station s » et « dans le gabarit p à la position pos »
   const dist = new Map(), prev = new Map(), heap = [];
   const push = (k, t, pk, info) => { if (t < (dist.get(k) ?? Infinity)) { dist.set(k, t); prev.set(k, [pk, info]); hpush(heap, [t, k]); } };
-  for (const s of A) push('f|' + s, start, null, null);
+  for (const [s, w] of A) push('f|' + s, start + w, null, null);
   let goal = null;
   while (heap.length) {
     const [t, k] = hpop(heap);
     if (t > (dist.get(k) ?? Infinity)) continue;
     if (t > start + 4 * 3600) break;
+    if (k === 'g') { goal = k; break; }
     const parts = k.split('|');
     if (parts[0] === 'f') {
       const s = parts[1];
-      if (B.has(s)) { goal = k; break; }
+      if (B.has(s)) { push('g', t + B.get(s), k, 'egress'); if (!B.get(s)) continue; }
       for (const [p, pos] of stopPats.get(s) || []) if (pos < pats[p].stops.length - 1) push('r|' + p + '|' + pos, t + pats[p].wait, k, 'board');
       const c = complexOf[s];
       if (c) for (const Y of c.ids) if (Y !== s) push('f|' + Y, t + transferTime(s, Y), k, 'walk');
@@ -1269,7 +1270,8 @@ function staticRoute(start, A, B) {
       if (!cur || cur.p !== p) { cur = { p, a: pos, b: pos }; legs.push(cur); } else cur.b = pos;
     } else cur = null;
   }
-  return anchor(legs.filter((l) => l.b > l.a), start);
+  const first = legs.find((l) => l.b > l.a);
+  return anchor(legs.filter((l) => l.b > l.a), start + (first ? A.get(pats[first.p].stops[first.a]) || 0 : 0));
 }
 
 // recale chaque tronçon théorique sur le prochain vrai train de la même ligne, sinon horaire estimé
@@ -1309,14 +1311,14 @@ function hpop(h) {
 }
 
 function plan(now) {
-  const A = new Set(trip.from.ids), B = new Set(trip.to.ids);
+  const A = access(trip.from), B = access(trip.to);
   if (connsAt !== trip.at || trip.dirty) { buildConns(now); pats = null; }
   const opts = [], seen = new Set();
   let start = now - 20;
   for (let n = 0; n < 8 && opts.length < 5; n++) {
     const legs = csa(start, A, B);
     if (!legs) break;
-    const o = { legs, dep: legs[0].dep, arr: legs[legs.length - 1].arr };
+    const o = mkOpt(legs, A, B);
     const sig = legs.map((l) => l.id).join('+');
     if (!seen.has(sig)) { seen.add(sig); opts.push(o); }
     start = o.dep + 1;
@@ -1325,7 +1327,7 @@ function plan(now) {
   // pas (ou plus) de trajet dans l'horizon des prévisions : réseau théorique recalé sur les vrais trains
   if (!opts.length) {
     const legs = staticRoute(now, A, B);
-    if (legs && legs.length) opts.push({ legs, dep: legs[0].dep, arr: legs[legs.length - 1].arr, est: legs.some((l) => l.est) });
+    if (legs && legs.length) opts.push(mkOpt(legs, A, B));
   }
   // même dernier train : on garde le départ le plus tardif ; puis on écarte ce qu'on ne peut plus attraper
   const lastLeg = new Map();
@@ -1336,10 +1338,30 @@ function plan(now) {
   const dB = (id) => { const p = places[id], c = trip.to; return p ? seglen([p.lon, p.lat], [c.lon, c.lat]) * M_LAT : 0; };
   const back = (o) => o.legs.length > 1 && o.legs.slice(1).some((l) => dB(l.from) > dB(o.legs[0].from) + 800);
   if (keep.some((o) => !back(o))) keep = keep.filter((o) => !back(o));
-  const reach = keep.filter((o) => verdict(o.dep, now).cls !== 'late');
+  const reach = keep.filter((o) => verdict(o.go, now).cls !== 'late');
   if (reach.length) keep = reach;
-  return keep.sort((a, b) => a.dep - b.dep || a.arr - b.arr).slice(0, 5);
+  return keep.sort((a, b) => a.go - b.go || a.arr - b.arr).slice(0, 5);
 }
+
+// une option : les tronçons en train, plus la marche depuis / vers un lieu (adresse, monument…) ;
+// go = heure à laquelle partir du lieu de départ, arr = arrivée au lieu d'arrivée
+function mkOpt(legs, A, B) {
+  const walkIn = A.get(legs[0].from) || 0, walkOut = B.get(legs[legs.length - 1].to) || 0;
+  return { legs, walkIn, walkOut, dep: legs[0].dep, go: legs[0].dep - walkIn, arr: legs[legs.length - 1].arr + walkOut, est: legs.some((l) => l.est) };
+}
+// stations utilisables pour un point : toutes celles de la station choisie (0 s), ou, pour un lieu, les stations
+// et gares à distance de marche (1,2 km ; sinon les 3 plus proches jusqu'à 4 km) avec leur temps de marche
+const walkSecs = (m) => Math.round(m * 1.25 / (80 / 60)); // 80 m/min, détours de rue compris
+function access(pt) {
+  const m = new Map();
+  if (!pt.geo) { for (const id of pt.ids) m.set(id, 0); return m; }
+  const near = Object.values(places).map((p) => [seglen([pt.lon, pt.lat], [p.lon, p.lat]) * M_LAT, p.id]).sort((a, b) => a[0] - b[0]);
+  let list = near.filter((x) => x[0] <= 1200);
+  if (list.length < 3) list = near.slice(0, 3).filter((x) => x[0] <= 4000);
+  for (const [d, id] of list) m.set(id, walkSecs(d));
+  return m;
+}
+const ptDist = (a, b) => seglen([a.lon, a.lat], [b.lon, b.lat]) * M_LAT;
 
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString(LANG === 'fr' ? 'fr-FR' : 'en-US', { timeZone: 'America/New_York', hour: LANG === 'fr' ? '2-digit' : 'numeric', minute: '2-digit' });
 function countdown(sec) {
@@ -1350,7 +1372,7 @@ function countdown(sec) {
 // « faut-il courir ? » : marge = temps avant le train − marche − 1 min pour descendre sur le quai ;
 // en courant, on met environ 60 % du temps de marche
 function verdict(dep, now) {
-  const left = dep - now, walk = trip.walk * 60, margin = left - walk - 60;
+  const left = dep - now, walk = trip.from && trip.from.geo ? 0 : trip.walk * 60, margin = left - walk - (trip.from && trip.from.geo ? 0 : 60);
   if (margin >= 120) return { cls: 'calm', txt: T('leaveIn', Math.floor(margin / 60)) };
   if (margin >= 0) return { cls: 'go', txt: T('leaveNow') };
   if (left - walk * 0.6 - 60 >= 0) return { cls: 'run', txt: T('run') };
@@ -1373,28 +1395,31 @@ function updateTrip(now) {
   const sig = LANG + trip.walk + trip.opts.map((o) => o.legs.map((l) => l.id).join('+') + '@' + Math.round(o.dep / 30)).join('|') + loading;
   if (sig !== trip.sig) {
     trip.sig = sig;
+    // deux points proches : à pied, c'est souvent plus simple
+    const dd = ptDist(trip.from, trip.to), onFoot = dd < 1600 ? `<p class="foot-tip">🚶 ${T('onFoot', Math.max(1, Math.round(walkSecs(dd) / 60)))}</p>` : '';
     if (!trip.opts.length) {
-      out.innerHTML = `<p class="muted">${loading ? T('loadingPred') : T('noTrip')}</p>`;
+      out.innerHTML = onFoot + `<p class="muted">${loading ? T('loadingPred') : T('noTrip')}</p>`;
       return;
     }
-    const o = trip.opts.find((x) => verdict(x.dep, now).cls !== 'late') || trip.opts[0];
-    out.innerHTML = `<div class="next-big" data-k="${trip.opts.indexOf(o)}">
+    const geoFrom = !!trip.from.geo;
+    const o = trip.opts.find((x) => verdict(x.go, now).cls !== 'late') || trip.opts[0];
+    out.innerHTML = onFoot + `<div class="next-big" data-k="${trip.opts.indexOf(o)}">
         <div class="lbl">${T('nextCatch')} · ${esc(placeName(o.legs[0].from))}</div>
         <div class="cd" data-cd="${o.dep}"></div>
-        <div class="sub">${optPath(o)} · ${T('arrival')} ${hhmm(o.arr)} · ${T('minTrip', Math.round((o.arr - o.dep) / 60))}</div>
-        <div class="verdict" data-v="${o.dep}"></div>
+        <div class="sub">${o.walkIn ? `🚶 ${Math.round(o.walkIn / 60)} min › ` : ''}${optPath(o)}${o.walkOut ? ` › 🚶 ${Math.round(o.walkOut / 60)} min` : ''} · ${T('arrival')} ${hhmm(o.arr)} · ${T('minTrip', Math.round((o.arr - o.go) / 60))}</div>
+        <div class="verdict" data-v="${o.go}"></div>
         ${o.legs.some((l) => l.est) ? `<div class="est-note">${T('estNote')}</div>` : ''}
       </div>
-      <label class="walk">${T('walkTo')} <input id="walkMin" type="number" min="0" max="60" value="${trip.walk}"> min</label>
+      ${geoFrom ? '' : `<label class="walk">${T('walkTo')} <input id="walkMin" type="number" min="0" max="60" value="${trip.walk}"> min</label>`}
       <div class="sec-t">${T('departures')}</div>
       ${trip.opts.map((x, k) => `<div class="opt${trip.sel === k ? ' sel' : ''}" data-k="${k}">
         <div class="min" data-min="${x.dep}"></div>
-        <div><div class="path">${optPath(x)}</div><div class="verdict sm" data-v="${x.dep}"></div></div>
-        <div class="times">${hhmm(x.dep)} → ${hhmm(x.arr)}<small>${Math.round((x.arr - x.dep) / 60)} min · ${xferTxt(x)}</small></div></div>`).join('')}`;
+        <div><div class="path">${optPath(x)}</div><div class="verdict sm" data-v="${x.go}"></div></div>
+        <div class="times">${hhmm(x.go)} → ${hhmm(x.arr)}<small>${Math.round((x.arr - x.go) / 60)} min · ${xferTxt(x)}</small></div></div>`).join('')}`;
     out.querySelectorAll('.opt, .next-big').forEach((el) => (el.onclick = () => showItinerary(+el.dataset.k)));
     const w = document.getElementById('walkMin');
-    w.onclick = (e) => e.stopPropagation();
-    w.onchange = () => { trip.walk = Math.max(0, Math.min(60, +w.value || 0)); store('nytube.walk', trip.walk); trip.dirty = true; updateTrip(nowS()); };
+    if (w) w.onclick = (e) => e.stopPropagation();
+    if (w) w.onchange = () => { trip.walk = Math.max(0, Math.min(60, +w.value || 0)); store('nytube.walk', trip.walk); trip.dirty = true; updateTrip(nowS()); };
   }
   out.querySelectorAll('[data-cd]').forEach((el) => { const sec = el.dataset.cd - now; el.textContent = countdown(sec); el.classList.toggle('soon', sec < 120); });
   out.querySelectorAll('[data-min]').forEach((el) => { const m = Math.max(0, Math.round((el.dataset.min - now) / 60)); el.innerHTML = m ? `${m}<small> min</small>` : `<small>${T('atPlatform')}</small>`; });
@@ -1422,20 +1447,24 @@ function legColor(l) {
 function itineraryHtml(o) {
   const now = nowS();
   let h = `<div class="pop itin"><h3>${esc(trip.from.name)} → ${esc(trip.to.name)}</h3>
-    <div class="meta">${T('dep')} ${hhmm(o.dep)} · ${T('arrival')} ${hhmm(o.arr)} · ${Math.round((o.arr - o.dep) / 60)} min · ${xferTxt(o)} · <span class="verdict sm ${verdict(o.dep, now).cls}">${verdict(o.dep, now).txt}</span></div><ol class="steps">`;
+    <div class="meta">${T('dep')} ${hhmm(o.go)} · ${T('arrival')} ${hhmm(o.arr)} · ${Math.round((o.arr - o.go) / 60)} min · ${xferTxt(o)} · <span class="verdict sm ${verdict(o.go, now).cls}">${verdict(o.go, now).txt}</span></div><ol class="steps">`;
+  if (o.walkIn) h += `<li class="stop walkpt"><b class="tm">${hhmm(o.go)}</b><span class="nm">${esc(trip.from.name)}</span></li>
+    <li class="change walk">🚶 ${T('walkToSt', esc(placeName(o.legs[0].from)), Math.round(o.walkIn / 60))}</li>`;
   o.legs.forEach((l, k) => {
     const st = legStops(l);
     const mid = st.slice(1, -1);
     h += `<li class="stop board" style="--c:${legColor(l)}"><b class="tm">${hhmm(l.dep)}</b><span class="nm">${esc(placeName(l.from))}</span></li>
       <li class="ride" style="--c:${legColor(l)}"><span class="act">${T('take')}</span> ${legBadge(l)} <span>${T('towards')} <b>${esc(legDest(l))}</b></span>${l.est ? ` <span class="est">${T('estimated')}</span>` : ''}
         ${mid.length ? `<details><summary>${T('stops', mid.length)}</summary><ul>${mid.map((x) => `<li><span>${hhmm(x[1])}</span> ${esc(placeName(x[0]))}</li>`).join('')}</ul></details>` : `<div class="muted">${T('noStop')}</div>`}</li>
-      <li class="stop ${k === o.legs.length - 1 ? 'end' : 'xfer'}" style="--c:${legColor(l)}"><b class="tm">${hhmm(l.arr)}</b><span class="nm">${k === o.legs.length - 1 ? T('arriveAt', esc(placeName(l.to))) : T('getOffAt', esc(placeName(l.to)))}</span></li>`;
+      <li class="stop ${k === o.legs.length - 1 && !o.walkOut ? 'end' : 'xfer'}" style="--c:${legColor(l)}"><b class="tm">${hhmm(l.arr)}</b><span class="nm">${k === o.legs.length - 1 && !o.walkOut ? T('arriveAt', esc(placeName(l.to))) : T('getOffAt', esc(placeName(l.to)))}</span></li>`;
     if (k < o.legs.length - 1) {
       const n = o.legs[k + 1];
       const tt = Math.round(transferTime(l.to, n.from) / 60), wait = Math.max(0, Math.round((n.dep - l.arr) / 60));
       h += `<li class="change">⇄ ${l.to === n.from ? T('changeSame', wait) : placeName(l.to) === placeName(n.from) ? T('changeIn', tt, wait) : T('changeWalk', placeName(n.from), tt, wait)}</li>`;
     }
   });
+  if (o.walkOut) h += `<li class="change walk">🚶 ${T('walkToSt', esc(trip.to.name), Math.round(o.walkOut / 60))}</li>
+    <li class="stop end walkpt"><b class="tm">${hhmm(o.arr)}</b><span class="nm">${T('arriveAt', esc(trip.to.name))}</span></li>`;
   h += `</ol>${o.legs.some((l) => l.est) ? `<p class="est-note">${T('estNote')}</p>` : ''}<div class="actions"><button onclick="replayTrip()">${T('replay')}</button><button class="alt" onclick="followTrain()">${T('seeTrain')}</button></div></div>`;
   return h;
 }
@@ -1495,6 +1524,12 @@ function tripTimeline(o) {
     const L = cum[cum.length - 1] || 1;
     pts.forEach((p, i) => out.push([p[0], p[1], t0 + (t1 - t0) * (cum[i] / L)]));
   };
+  if (o.walkIn) {
+    const a = trip.from, b = places[o.legs[0].from];
+    feats.push({ type: 'Feature', properties: { c: '#ffffff', w: 1 }, geometry: { type: 'LineString', coordinates: [[a.lon, a.lat], [b.lon, b.lat]] } });
+    push([[a.lon, a.lat], [b.lon, b.lat]], o.go, o.dep - Math.min(60, o.walkIn / 3));
+    labels.push({ type: 'Feature', properties: { main: true, t: hhmm(o.go) + '\n' + a.name, c: '#ffffff' }, geometry: { type: 'Point', coordinates: [a.lon, a.lat] } });
+  }
   o.legs.forEach((l, k) => {
     const st = legStops(l);
     const line = [];
@@ -1521,6 +1556,12 @@ function tripTimeline(o) {
       out.push([b.lon, b.lat, n.dep]);
     }
   });
+  if (o.walkOut) {
+    const l = o.legs[o.legs.length - 1], a = places[l.to], b = trip.to;
+    feats.push({ type: 'Feature', properties: { c: '#ffffff', w: 1 }, geometry: { type: 'LineString', coordinates: [[a.lon, a.lat], [b.lon, b.lat]] } });
+    push([[a.lon, a.lat], [b.lon, b.lat]], l.arr, o.arr);
+    labels.push({ type: 'Feature', properties: { main: true, t: hhmm(o.arr) + '\n' + b.name, c: '#ffffff' }, geometry: { type: 'Point', coordinates: [b.lon, b.lat] } });
+  }
   return { pts: out, feats, labels };
 }
 
@@ -1530,7 +1571,7 @@ function drawTrip(o) {
   const tl = tripTimeline(o);
   map.getSource('trip-path').setData({ type: 'FeatureCollection', features: tl.feats });
   map.getSource('trip-stops').setData({ type: 'FeatureCollection', features: tl.labels });
-  tripAnim = { pts: tl.pts, dep: o.dep, arr: o.arr, t0: performance.now() };
+  tripAnim = { pts: tl.pts, dep: o.go, arr: o.arr, t0: performance.now() };
   setTripDim(true);
   const b = new maplibregl.LngLatBounds();
   for (const p of tl.pts) b.extend([p[0], p[1]]);
@@ -1605,10 +1646,10 @@ function tripChanged() {
   document.getElementById('tripFrom').value = trip.from ? trip.from.name : '';
   document.getElementById('tripTo').value = trip.to ? trip.to.name : '';
   document.getElementById('tripNote').textContent = '';
-  store('nytube.trip', [trip.from && trip.from.ids[0], trip.to && trip.to.ids[0]]);
+  store('nytube.trip', [ptKey(trip.from), ptKey(trip.to)]);
   const q = new URLSearchParams(location.search);
-  trip.from ? q.set('from', trip.from.ids[0]) : q.delete('from');
-  trip.to ? q.set('to', trip.to.ids[0]) : q.delete('to');
+  trip.from ? q.set('from', ptKey(trip.from)) : q.delete('from');
+  trip.to ? q.set('to', ptKey(trip.to)) : q.delete('to');
   const qs = q.toString().replace(/%2C/g, ',').replace(/%3A/g, ':');
   history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
   if (!planning()) document.getElementById('tripOut').innerHTML = `<p class="muted">${T('tripIntro')}</p>`;
@@ -1622,6 +1663,42 @@ window.tripSet = (which, id) => {
   tripChanged();
 };
 
+// ---------- lieux hors stations : géocodage (Photon / OpenStreetMap, sans clé), clé d'URL « @lat,lon,nom »
+const GEO_BBOX = '-74.6,40.35,-72.6,41.45';
+const geoCache = new Map();
+async function geocode(q) {
+  if (geoCache.has(q)) return geoCache.get(q);
+  let out = [];
+  try {
+    const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lat=40.754&lon=-73.984&bbox=${GEO_BBOX}&lang=${LANG === 'fr' ? 'fr' : 'en'}`;
+    const r = await fetch(u);
+    if (r.ok) {
+      const j = await r.json();
+      const seen = new Set();
+      out = (j.features || []).map((f) => {
+        const p = f.properties || {}, [lon, lat] = f.geometry.coordinates;
+        const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+        const name = p.name || street || q;
+        const area = p.district || p.locality || p.city || p.county || '';
+        const sub = [p.name && street ? street : '', area !== name ? area : '', p.city && p.city !== area ? p.city : ''].filter(Boolean).join(', ');
+        return { geo: true, name, sub, lon, lat, ids: [], lines: [] };
+      }).filter((g) => { const k = g.name + '|' + g.sub; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 4);
+    }
+  } catch (e) { console.warn('géocodage', e); }
+  geoCache.set(q, out);
+  return out;
+}
+const ptKey = (p) => (!p ? null : p.geo ? `@${p.lat.toFixed(5)},${p.lon.toFixed(5)},${p.name}` : p.ids[0]);
+function ptFromKey(k) {
+  if (!k) return null;
+  if (k[0] === '@') {
+    const [lat, lon, ...name] = k.slice(1).split(',');
+    if (!isFinite(+lat) || !isFinite(+lon)) return null;
+    return { geo: true, name: name.join(',') || '📍', sub: '', lat: +lat, lon: +lon, ids: [], lines: [] };
+  }
+  return complexOf[k] || null;
+}
+
 function setupTrip() {
   buildComplexes();
   trip.walk = load('nytube.walk') ?? 5;
@@ -1630,11 +1707,28 @@ function setupTrip() {
     const box = document.getElementById(which === 'from' ? 'suggFrom' : 'suggTo');
     let list = [], hl = 0;
     const render = () => {
-      box.innerHTML = list.map((c, k) => `<button data-k="${k}" class="${k === hl ? 'hl' : ''}"><span class="nm">${esc(c.name)}</span><span class="bl">${c.lines.map((g) => lineBadge(g)).join('')}</span></button>`).join('');
+      box.innerHTML = list.map((c, k) => c.geo
+        ? `<button data-k="${k}" class="geo ${k === hl ? 'hl' : ''}"><span class="nm">📍 ${esc(c.name)}</span><span class="sub">${esc(c.sub || '')}</span></button>`
+        : `<button data-k="${k}" class="${k === hl ? 'hl' : ''}"><span class="nm">${esc(c.name)}</span><span class="bl">${c.lines.map((g) => lineBadge(g)).join('')}</span></button>`).join('');
       box.querySelectorAll('button').forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); pick(list[+b.dataset.k]); }));
     };
     const pick = (c) => { trip[which] = c; list = []; render(); input.blur(); tripChanged(); };
-    input.oninput = () => { list = searchStations(input.value); hl = 0; render(); };
+    let gTimer = 0, gSeq = 0;
+    input.oninput = () => {
+      const qv = input.value.trim();
+      const st = searchStations(qv);
+      list = st; hl = 0; render();
+      clearTimeout(gTimer);
+      if (qv.length < 3) return;
+      const seq = ++gSeq;
+      // lieux, adresses, quartiers : géocodeur libre Photon (OpenStreetMap), limité à la région de New York
+      gTimer = setTimeout(async () => {
+        const geo = await geocode(qv);
+        if (seq !== gSeq || document.activeElement !== input) return;
+        list = [...st.slice(0, geo.length ? 4 : 8), ...geo];
+        render();
+      }, 300);
+    };
     input.onfocus = () => input.select();
     input.onkeydown = (e) => {
       if (e.key === 'ArrowDown') { hl = Math.min(list.length - 1, hl + 1); render(); e.preventDefault(); }
@@ -1649,7 +1743,7 @@ function setupTrip() {
   const q = new URLSearchParams(location.search);
   const saved = load('nytube.trip') || [];
   const f = q.get('from') || saved[0], to = q.get('to') || saved[1];
-  trip.from = complexOf[f] || null; trip.to = complexOf[to] || null;
+  trip.from = ptFromKey(f); trip.to = ptFromKey(to);
   if (trip.from || trip.to) tripChanged();
   if (q.get('from') && q.get('to')) showTab('trip');
 }
