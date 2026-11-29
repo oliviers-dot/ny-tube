@@ -432,7 +432,8 @@ function ingestRail(ag, feed) {
     if (sn && meta.next && R.stations[ag] && R.stations[ag][meta.next]) {
       const ns = R.stations[ag][meta.next];
       const q = snapRail1([ns[1], ns[2]], (L, li) => li === sn.li);
-      if (q && Math.sqrt(q.d) * M_LAT < 400 && Math.abs(q.s - sn.s) * M_LAT > 30) t.sgn = Math.sign(q.s - sn.s);
+      // (un train à quai, tout près de son prochain arrêt, garde son sens : pas de retournement sur du bruit)
+      if (q && Math.sqrt(q.d) * M_LAT < 400 && Math.abs(q.s - sn.s) * M_LAT > (t.sgn ? 150 : 30)) t.sgn = Math.sign(q.s - sn.s);
       else if (old && old.fix && old.fix.li !== sn.li) t.sgn = 0; // autre tracé, orientation inconnue
     }
     if (!t.sgn && sn && old && old.dir) { // sinon : garder le cap affiché jusqu'ici
@@ -1183,6 +1184,10 @@ function plan(now) {
   for (const o of opts) { o.dep = o.legs[0].dep; o.arr = o.legs[o.legs.length - 1].arr; }
   // on écarte les options dominées (partir plus tôt pour arriver plus tard) et celles qu'on ne peut plus attraper
   let keep = opts.filter((o) => !opts.some((p) => p !== o && p.dep >= o.dep && (p.arr < o.arr - 30 || (p.arr <= o.arr && p.legs.length < o.legs.length))));
+  // même dernier train (ex. 1, 2 ou A jusqu'à Penn puis le même LIRR) : on garde le départ le plus tardif
+  const lastLeg = new Map();
+  for (const o of keep) { const k = o.legs[o.legs.length - 1].id, b = lastLeg.get(k); if (!b || o.dep > b.dep || (o.dep === b.dep && o.legs.length < b.legs.length)) lastLeg.set(k, o); }
+  keep = keep.filter((o) => lastLeg.get(o.legs[o.legs.length - 1].id) === o);
   const reach = keep.filter((o) => verdict(o.dep, now).cls !== 'late');
   if (reach.length) keep = reach;
   return keep.sort((a, b) => a.dep - b.dep || a.arr - b.arr).slice(0, 6);
