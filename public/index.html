@@ -6,7 +6,7 @@
 <title>NY Tube</title>
 <meta name="description" content="Le métro de New York, LIRR et Metro-North en temps réel sur une carte du grand Manhattan.">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=202611291500">
+<link rel="stylesheet" href="style.css?v=202611291600">
 </head>
 <body>
 <div id="map"></div>
@@ -16,50 +16,52 @@
   <header class="side-head">
     <h1>NY Tube</h1>
     <div id="clock">--:--</div>
-    <button id="collapse" aria-label="Replier le panneau" title="Replier / déplier">▾</button>
+    <button id="langBtn" class="lang" data-i18n="lang">EN</button>
+    <button id="collapse" data-i18n-title="collapse">▾</button>
   </header>
-  <div id="stats"><span><b id="count">0</b> subway</span><span><b id="countRail">0</b> LIRR / MNR</span><span><b id="countMoving">0</b> en marche</span></div>
+  <div id="stats"><span><b id="count">0</b> <i data-i18n="subway">subway</i></span><span><b id="countRail">0</b> <i data-i18n="railCount">LIRR / MNR</i></span><span><b id="countMoving">0</b> <i data-i18n="movingCount">en marche</i></span></div>
   <div id="status">Chargement…</div>
 
   <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="lines" class="on">Lignes</button>
-    <button role="tab" data-tab="trip">Trajet</button>
+    <button role="tab" data-tab="lines" class="on" data-i18n="tabLines">Lignes</button>
+    <button role="tab" data-tab="trip" data-i18n="tabTrip">Trajet</button>
   </nav>
 
   <section id="tab-lines" class="tab-body">
-    <p id="emptyHint">Tout est éteint. Allume les lignes qui t'intéressent : leurs rames passent en direct.</p>
-    <h2>Subway <span class="acts"><button id="allSub">Tout</button><button id="noneSub">Aucun</button></span></h2>
+    <p id="emptyHint" data-i18n="emptyHint">Tout est éteint. Allume les lignes qui t'intéressent : leurs rames passent en direct.</p>
+    <h2>Subway <span class="acts"><button id="allSub" data-i18n="all">Tout</button><button id="noneSub" data-i18n="none">Aucun</button></span></h2>
     <div id="legend"></div>
-    <h2>Regional Rail <small>clic : une branche</small></h2>
+    <h2>Regional Rail <small data-i18n="railHint">clic : une branche</small></h2>
     <div id="rail-legend"></div>
   </section>
 
   <section id="tab-trip" class="tab-body hidden">
     <div class="trip-form">
-      <div class="field"><label for="tripFrom">Départ</label><input id="tripFrom" autocomplete="off" placeholder="Station de départ" spellcheck="false"><div class="sugg" id="suggFrom"></div></div>
-      <button id="tripSwap" title="Inverser" aria-label="Inverser départ et arrivée">⇅</button>
-      <div class="field"><label for="tripTo">Arrivée</label><input id="tripTo" autocomplete="off" placeholder="Station d'arrivée" spellcheck="false"><div class="sugg" id="suggTo"></div></div>
+      <div class="field"><label for="tripFrom"><span data-i18n="from">Départ</span><button id="tripMe" type="button" class="me-btn">◎ <span data-i18n="meBtn">Je suis ici</span></button></label><input id="tripFrom" autocomplete="off" data-i18n-ph="fromPh" spellcheck="false"><div class="sugg" id="suggFrom"></div></div>
+      <button id="tripSwap" data-i18n-title="swap">⇅</button>
+      <div class="field"><label for="tripTo" data-i18n="to">Arrivée</label><input id="tripTo" autocomplete="off" data-i18n-ph="toPh" spellcheck="false"><div class="sugg" id="suggTo"></div></div>
     </div>
-    <div id="tripOut"><p class="muted">Choisis une station de départ et d'arrivée : les prochains trains s'affichent avec un compte à rebours, à partir des prévisions MTA en direct.</p></div>
+    <p id="tripNote" class="note"></p>
+    <div id="tripOut"><p class="muted" data-i18n="tripIntro"></p></div>
   </section>
 
   <footer class="side-foot">
     <div class="modes" role="group" aria-label="Mode de vue">
-      <button data-mode="plan" class="on">Plan</button>
-      <button data-mode="3d">3D</button>
-      <button data-mode="under">Sous-sol</button>
-      <button data-mode="cab">Cabine</button>
+      <button data-mode="plan" class="on" data-i18n="viewPlan">Plan</button>
+      <button data-mode="3d" data-i18n="view3d">3D</button>
+      <button data-mode="under" data-i18n="viewUnder">Sous-sol</button>
+      <button data-mode="cab" data-i18n="viewCab">Cabine</button>
     </div>
-    <p class="foot">Métro : positions estimées depuis les prévisions d'arrivée MTA. LIRR et MNR : GPS. Données MTA en direct.</p>
+    <p class="foot" data-i18n="foot">Métro : positions estimées depuis les prévisions d'arrivée MTA. LIRR et MNR : GPS. Données MTA en direct.</p>
   </footer>
 </aside>
 
 <!-- Panneau de droite : ligne, rame ou station sélectionnée -->
 <aside id="detail" class="sign closed" aria-live="polite">
   <div class="detail-bar">
-    <button id="detailBack" class="hidden" aria-label="Retour">‹ Retour</button>
+    <button id="detailBack" class="hidden" data-i18n="back">‹ Retour</button>
     <span></span>
-    <button id="detailClose" aria-label="Fermer">×</button>
+    <button id="detailClose" data-i18n-title="close">×</button>
   </div>
   <div id="lineView" class="hidden">
     <div id="lineTabs"></div>
@@ -73,18 +75,19 @@
 </aside>
 
 <div id="cab-frame" aria-hidden="true"></div>
-<div id="hint" class="closed">Glisser : tourner et incliner · Maj + glisser : se déplacer</div>
+<div id="hint" class="closed" data-i18n="hint">Glisser : tourner et incliner · Maj + glisser : se déplacer</div>
 <div id="toast" class="closed" role="status"></div>
 <div id="cab-hud" class="sign closed">
   <div id="cabInfo"></div>
   <div class="row">
-    <button id="cabNext">Autre rame</button>
-    <button id="cabExit">Quitter la cabine</button>
+    <button id="cabNext" data-i18n="otherTrain">Autre rame</button>
+    <button id="cabExit" data-i18n="leaveCab">Quitter la cabine</button>
   </div>
 </div>
 
 <script src="vendor/maplibre-gl.js"></script>
-<script src="lib/gtfsrt.js?v=202611291500"></script>
-<script src="app.js?v=202611291500"></script>
+<script src="lib/i18n.js?v=202611291600"></script>
+<script src="lib/gtfsrt.js?v=202611291600"></script>
+<script src="app.js?v=202611291600"></script>
 </body>
 </html>

@@ -218,3 +218,35 @@ body.detail-open .maplibregl-ctrl-top-right { right: var(--detail); }
 .walk input { width: 52px; background: var(--sign-2); border: 1px solid #2c2d31; border-radius: 3px; color: #fff; font: 700 13px var(--font); padding: 4px 6px; }
 .sec-t { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 2px; }
 .next-big .sub span, .opt .path span { color: #d7d9dc; }
+
+/* v6 : langue, « Je suis ici », itinéraire détaillé */
+.lang { background: var(--sign-2); border: 0; border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 700; padding: 3px 6px; align-self: center; }
+.lang:hover { color: #fff; background: var(--sign-3); }
+.field label { display: flex; align-items: center; justify-content: space-between; }
+.me-btn { background: none; border: 0; color: #7fb4ff; font-size: 11px; font-weight: 700; text-transform: none; letter-spacing: 0; padding: 0; }
+.me-btn:hover { color: #fff; }
+.me-btn.busy { opacity: .5; pointer-events: none; }
+.note { font-size: 11.5px; color: #9fc4ff; margin: 6px 34px 0 0; }
+.note:empty { display: none; }
+.rail-chip.mini { font-size: 8.5px; padding: 1px 3px; min-width: 0; border-radius: 2px; line-height: 12px; display: inline-block; }
+.opt.sel { background: var(--sign-3); box-shadow: inset 3px 0 0 #fccc0a; }
+.next-big { cursor: pointer; }
+.next-big:hover { background: var(--sign-3); }
+/* badges « faut-il courir ? » plus discrets */
+.verdict { font-size: 11.5px; padding: 1px 7px; margin-top: 6px; }
+.verdict.sm { font-size: 10.5px; padding: 0; margin-top: 2px; background: none !important; animation: none; }
+.verdict.sm.calm { color: #7fe0a8; } .verdict.sm.go { color: var(--good); } .verdict.sm.run { color: var(--warn); } .verdict.sm.late { color: #ff8a84; }
+.itin .meta .verdict.sm { display: inline; }
+.steps { list-style: none; margin: 10px 0 0; padding: 0; }
+.steps > li { position: relative; padding-left: 26px; }
+.steps .stop { display: flex; gap: 10px; align-items: baseline; padding-top: 4px; padding-bottom: 4px; }
+.steps .stop::before { content: ""; position: absolute; left: 4px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 3px solid var(--c); }
+.steps .stop .tm { font-variant-numeric: tabular-nums; min-width: 48px; }
+.steps .stop .nm { font-weight: 700; }
+.steps .ride { padding-top: 4px; padding-bottom: 8px; font-size: 12.5px; color: #d7d9dc; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.steps .ride::before { content: ""; position: absolute; left: 9px; top: -6px; bottom: -6px; width: 6px; background: var(--c); border-radius: 3px; }
+.steps .ride details { width: 100%; margin-top: 4px; }
+.steps .ride summary { cursor: pointer; color: var(--muted); font-size: 11.5px; }
+.steps .ride ul { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--muted); }
+.steps .ride ul li span { display: inline-block; min-width: 48px; font-variant-numeric: tabular-nums; color: #d7d9dc; }
+.steps .change { margin: 6px 0; padding: 6px 8px 6px 26px; background: var(--sign-2); border-radius: 3px; font-size: 12px; color: #d7d9dc; }
