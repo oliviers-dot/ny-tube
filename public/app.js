@@ -1143,54 +1143,185 @@ function legOf(t, i, j) {
   return { id: t.id, kind: t.ag ? 'r' : 'm', r: t.r, ag: t.ag, routeId: t.routeId, from: t.s[i][0], to: t.s[j][0], dep: stopT(t.s[i]), arr: arrT(t.s[j]), i, j };
 }
 
+// Calcul d'itinéraire, deux étages :
+//  1. « Connection Scan » sur les horaires temps réel de tous les trains (métro, LIRR, MNR) : arrivée au
+//     plus tôt, autant de correspondances que nécessaire ;
+//  2. si les prévisions MTA ne vont pas assez loin dans le temps, recherche sur le réseau théorique
+//     (gabarits de lignes, temps de parcours médians, attente moyenne), puis chaque tronçon est recalé
+//     sur un vrai train annoncé quand il en existe un. On ne refuse jamais un trajet.
+let conns = [], connsAt = -1;
+function buildConns(now) {
+  conns = [];
+  for (const tr of [...trains.values(), ...railTrips.values()]) {
+    for (let i = 0; i < tr.s.length - 1; i++) {
+      const a = tr.s[i], b = tr.s[i + 1], d = stopT(a), r = arrT(b);
+      if (!d || !r || r < d || d < now - 60 || !places[a[0]] || !places[b[0]]) continue;
+      conns.push([d, r, a[0], b[0], tr, i]);
+    }
+  }
+  conns.sort((x, y) => x[0] - y[0]);
+}
+
+function csa(start, A, B) {
+  const ready = new Map(), arr = new Map(), boarded = new Map();
+  for (const s of A) ready.set(s, { t: start, lab: null });
+  let best = Infinity, bestLab = null;
+  for (const [d, r, from, to, tr, i] of conns) {
+    if (d < start) continue;
+    if (d > best) break;
+    let b = boarded.get(tr);
+    if (!b) {
+      const rd = ready.get(from);
+      if (!rd || rd.t > d) continue;
+      b = { i, prev: rd.lab };
+      boarded.set(tr, b);
+    }
+    if (r >= (arr.get(to) ?? Infinity)) continue;
+    arr.set(to, r);
+    const L = { tr, b, j: i + 1 };
+    if (B.has(to)) { if (r < best) { best = r; bestLab = L; } continue; }
+    const c = complexOf[to];
+    for (const Y of c ? c.ids : [to]) {
+      const rt = r + transferTime(to, Y), cur = ready.get(Y);
+      if (!cur || rt < cur.t) ready.set(Y, { t: rt, lab: L });
+    }
+  }
+  if (!bestLab) return null;
+  const legs = [];
+  for (let L = bestLab; L; L = L.b.prev) legs.unshift(legOf(L.tr, L.b.i, L.j));
+  return legs;
+}
+
+// réseau théorique : un gabarit = une suite d'arrêts d'une ligne dans un sens, avec temps cumulés
+let pats = null, stopPats = null;
+function buildPatterns() {
+  pats = []; stopPats = new Map();
+  const add = (p) => {
+    const k = pats.length;
+    pats.push(p);
+    p.stops.forEach((s, pos) => { let l = stopPats.get(s); if (!l) stopPats.set(s, (l = [])); l.push([k, pos]); });
+  };
+  for (const [key, list] of Object.entries(S.patterns)) {
+    const r = key.split('.')[0];
+    if (!list.every((s) => places[s])) continue;
+    const times = [0];
+    for (let i = 1; i < list.length; i++) { const sg = segment(list[i - 1], list[i]); times.push(times[i - 1] + (sg ? sg.t : 120)); }
+    add({ kind: 'm', r, line: group(r), stops: list, times, wait: 300 });
+  }
+  const seen = new Set();
+  for (const tr of railTrips.values()) {
+    const stops = tr.s.map((x) => x[0]);
+    const sig = tr.ag + tr.routeId + stops.join(',');
+    if (seen.has(sig) || !stops.every((s) => places[s])) continue;
+    seen.add(sig);
+    const t0 = arrT(tr.s[0]);
+    add({ kind: 'r', ag: tr.ag, routeId: tr.routeId, line: tr.ag + ':' + tr.routeId, stops, times: tr.s.map((x) => Math.max(0, arrT(x) - t0)), wait: 900 });
+  }
+}
+
+function staticRoute(start, A, B) {
+  if (!pats) buildPatterns();
+  // Dijkstra sur des états « à pied à la station s » et « dans le gabarit p à la position pos »
+  const dist = new Map(), prev = new Map(), heap = [];
+  const push = (k, t, pk, info) => { if (t < (dist.get(k) ?? Infinity)) { dist.set(k, t); prev.set(k, [pk, info]); hpush(heap, [t, k]); } };
+  for (const s of A) push('f|' + s, start, null, null);
+  let goal = null;
+  while (heap.length) {
+    const [t, k] = hpop(heap);
+    if (t > (dist.get(k) ?? Infinity)) continue;
+    if (t > start + 4 * 3600) break;
+    const parts = k.split('|');
+    if (parts[0] === 'f') {
+      const s = parts[1];
+      if (B.has(s)) { goal = k; break; }
+      for (const [p, pos] of stopPats.get(s) || []) if (pos < pats[p].stops.length - 1) push('r|' + p + '|' + pos, t + pats[p].wait, k, 'board');
+      const c = complexOf[s];
+      if (c) for (const Y of c.ids) if (Y !== s) push('f|' + Y, t + transferTime(s, Y), k, 'walk');
+    } else {
+      const p = +parts[1], pos = +parts[2], P = pats[p];
+      const s = P.stops[pos];
+      if (pos > 0) push('f|' + s, t + (B.has(s) ? 0 : 60), k, 'alight');
+      if (pos < P.stops.length - 1) push('r|' + p + '|' + (pos + 1), t + Math.max(30, P.times[pos + 1] - P.times[pos]), k, 'ride');
+    }
+  }
+  if (!goal) return null;
+  // reconstitution des tronçons (gabarit, position de montée, position de descente)
+  const chain = [];
+  for (let k = goal; k; k = prev.get(k)[0]) chain.unshift(k);
+  const legs = [];
+  let cur = null;
+  for (const k of chain) {
+    const parts = k.split('|');
+    if (parts[0] === 'r') {
+      const p = +parts[1], pos = +parts[2];
+      if (!cur || cur.p !== p) { cur = { p, a: pos, b: pos }; legs.push(cur); } else cur.b = pos;
+    } else cur = null;
+  }
+  return anchor(legs.filter((l) => l.b > l.a), start);
+}
+
+// recale chaque tronçon théorique sur le prochain vrai train de la même ligne, sinon horaire estimé
+function anchor(raw, start) {
+  const out = [];
+  let ready = start;
+  raw.forEach((x, k) => {
+    const P = pats[x.p], from = P.stops[x.a], to = P.stops[x.b];
+    if (k > 0) { const pv = out[k - 1]; ready = pv.arr + transferTime(pv.to, from); }
+    let bestL = null;
+    for (const tr of P.kind === 'r' ? railTrips.values() : trains.values()) {
+      if (tripKey(tr) !== P.line) continue;
+      const i = tr.s.findIndex((s) => s[0] === from && stopT(s) >= ready - 10);
+      if (i < 0) continue;
+      const j = tr.s.findIndex((s, m) => m > i && s[0] === to);
+      if (j < 0) continue;
+      const L = legOf(tr, i, j);
+      if (!bestL || L.dep < bestL.dep) bestL = L;
+    }
+    if (bestL) { out.push(bestL); return; }
+    const dep = ready + P.wait;
+    const stops = P.stops.slice(x.a, x.b + 1).map((s, m) => { const tt = dep + P.times[x.a + m] - P.times[x.a]; return [s, tt, tt]; });
+    out.push({ id: 'est:' + x.p + ':' + x.a, est: true, kind: P.kind, r: P.r, ag: P.ag, routeId: P.routeId, from, to, dep, arr: stops[stops.length - 1][1], stops, dest: P.stops[P.stops.length - 1] });
+  });
+  return out;
+}
+
+// petit tas binaire pour Dijkstra
+function hpush(h, x) { h.push(x); let i = h.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; [h[p], h[i]] = [h[i], h[p]]; i = p; } }
+function hpop(h) {
+  const top = h[0], last = h.pop();
+  if (h.length) {
+    h[0] = last; let i = 0;
+    for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < h.length && h[l][0] < h[m][0]) m = l; if (r < h.length && h[r][0] < h[m][0]) m = r; if (m === i) break; [h[m], h[i]] = [h[i], h[m]]; i = m; }
+  }
+  return top;
+}
+
 function plan(now) {
   const A = new Set(trip.from.ids), B = new Set(trip.to.ids);
-  const all = [...trains.values(), ...railTrips.values()];
-  const reachB = new Map(), byStop = new Map();
-  for (const t of all) {
-    t.s.forEach((x, i) => {
-      if (stopT(x) < now) return;
-      if (B.has(x[0]) && !reachB.has(t)) reachB.set(t, i);
-      let l = byStop.get(x[0]);
-      if (!l) byStop.set(x[0], (l = []));
-      l.push([t, i]);
-    });
+  if (connsAt !== trip.at || trip.dirty) { buildConns(now); pats = null; }
+  const opts = [], seen = new Set();
+  let start = now - 20;
+  for (let n = 0; n < 8 && opts.length < 5; n++) {
+    const legs = csa(start, A, B);
+    if (!legs) break;
+    const o = { legs, dep: legs[0].dep, arr: legs[legs.length - 1].arr };
+    const sig = legs.map((l) => l.id).join('+');
+    if (!seen.has(sig)) { seen.add(sig); opts.push(o); }
+    start = o.dep + 1;
+    if (o.dep > now + 2 * 3600) break;
   }
-  const opts = [];
-  for (const t of all) {
-    const i = t.s.findIndex((x) => A.has(x[0]) && stopT(x) >= now - 20);
-    if (i < 0) continue;
-    const j = reachB.get(t);
-    if (j != null && j > i) { opts.push({ legs: [legOf(t, i, j)] }); continue; }
-    let best = null;
-    for (let k = i + 1; k < t.s.length; k++) {
-      const X = t.s[k][0], tx = arrT(t.s[k]);
-      if (best && tx > best.legs[1].arr) break;
-      const c = complexOf[X];
-      if (!c) continue;
-      for (const Y of c.ids) {
-        const tt = transferTime(X, Y);
-        for (const [t2, i2] of byStop.get(Y) || []) {
-          if (t2 === t || tripKey(t2) === tripKey(t) || stopT(t2.s[i2]) < tx + tt) continue;
-          const j2 = reachB.get(t2);
-          if (j2 == null || j2 <= i2) continue;
-          const arr = arrT(t2.s[j2]);
-          if (!best || arr < best.legs[1].arr) best = { legs: [legOf(t, i, k), legOf(t2, i2, j2)] };
-        }
-      }
-    }
-    if (best) opts.push(best);
+  // pas (ou plus) de trajet dans l'horizon des prévisions : réseau théorique recalé sur les vrais trains
+  if (!opts.length) {
+    const legs = staticRoute(now, A, B);
+    if (legs && legs.length) opts.push({ legs, dep: legs[0].dep, arr: legs[legs.length - 1].arr, est: legs.some((l) => l.est) });
   }
-  for (const o of opts) { o.dep = o.legs[0].dep; o.arr = o.legs[o.legs.length - 1].arr; }
-  // on écarte les options dominées (partir plus tôt pour arriver plus tard) et celles qu'on ne peut plus attraper
-  let keep = opts.filter((o) => !opts.some((p) => p !== o && p.dep >= o.dep && (p.arr < o.arr - 30 || (p.arr <= o.arr && p.legs.length < o.legs.length))));
-  // même dernier train (ex. 1, 2 ou A jusqu'à Penn puis le même LIRR) : on garde le départ le plus tardif
+  // même dernier train : on garde le départ le plus tardif ; puis on écarte ce qu'on ne peut plus attraper
   const lastLeg = new Map();
-  for (const o of keep) { const k = o.legs[o.legs.length - 1].id, b = lastLeg.get(k); if (!b || o.dep > b.dep || (o.dep === b.dep && o.legs.length < b.legs.length)) lastLeg.set(k, o); }
-  keep = keep.filter((o) => lastLeg.get(o.legs[o.legs.length - 1].id) === o);
+  for (const o of opts) { const k = o.legs[o.legs.length - 1].id, b = lastLeg.get(k); if (!b || o.dep > b.dep) lastLeg.set(k, o); }
+  let keep = opts.filter((o) => lastLeg.get(o.legs[o.legs.length - 1].id) === o);
   const reach = keep.filter((o) => verdict(o.dep, now).cls !== 'late');
   if (reach.length) keep = reach;
-  return keep.sort((a, b) => a.dep - b.dep || a.arr - b.arr).slice(0, 6);
+  return keep.sort((a, b) => a.dep - b.dep || a.arr - b.arr).slice(0, 5);
 }
 
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString(LANG === 'fr' ? 'fr-FR' : 'en-US', { timeZone: 'America/New_York', hour: LANG === 'fr' ? '2-digit' : 'numeric', minute: '2-digit' });
@@ -1213,6 +1344,7 @@ function legBadge(l) {
   if (l.kind === 'r') { const r = (R.routes[l.ag] || {})[l.routeId]; return `<span class="rail-chip mini" style="background:${r ? r.color : '#555'}">${l.ag}</span>`; }
   return bulletHtml(l.r, 'xs');
 }
+const xferTxt = (o) => (o.legs.length === 1 ? T('direct') : T('transfers', o.legs.length - 1));
 const optPath = (o) => o.legs.map((l, k) => `${legBadge(l)}${k < o.legs.length - 1 ? ` <span>${esc(placeName(l.to))}</span> ›` : ''}`).join(' ');
 
 function updateTrip(now) {
@@ -1234,13 +1366,14 @@ function updateTrip(now) {
         <div class="cd" data-cd="${o.dep}"></div>
         <div class="sub">${optPath(o)} · ${T('arrival')} ${hhmm(o.arr)} · ${T('minTrip', Math.round((o.arr - o.dep) / 60))}</div>
         <div class="verdict" data-v="${o.dep}"></div>
+        ${o.legs.some((l) => l.est) ? `<div class="est-note">${T('estNote')}</div>` : ''}
       </div>
       <label class="walk">${T('walkTo')} <input id="walkMin" type="number" min="0" max="60" value="${trip.walk}"> min</label>
       <div class="sec-t">${T('departures')}</div>
       ${trip.opts.map((x, k) => `<div class="opt${trip.sel === k ? ' sel' : ''}" data-k="${k}">
         <div class="min" data-min="${x.dep}"></div>
         <div><div class="path">${optPath(x)}</div><div class="verdict sm" data-v="${x.dep}"></div></div>
-        <div class="times">${hhmm(x.dep)} → ${hhmm(x.arr)}<small>${Math.round((x.arr - x.dep) / 60)} min · ${x.legs.length > 1 ? T('oneTransfer') : T('direct')}</small></div></div>`).join('')}`;
+        <div class="times">${hhmm(x.dep)} → ${hhmm(x.arr)}<small>${Math.round((x.arr - x.dep) / 60)} min · ${xferTxt(x)}</small></div></div>`).join('')}`;
     out.querySelectorAll('.opt, .next-big').forEach((el) => (el.onclick = () => showItinerary(+el.dataset.k)));
     const w = document.getElementById('walkMin');
     w.onclick = (e) => e.stopPropagation();
@@ -1253,11 +1386,13 @@ function updateTrip(now) {
 
 // ---------- itinéraire choisi : détail dans le panneau de droite + parcours animé en accéléré sur la carte
 function legStops(l) {
+  if (l.stops) return l.stops;
   const tr = l.kind === 'r' ? railTrips.get(l.id) : trains.get(l.id);
   if (!tr) return [[l.from, l.dep, l.dep], [l.to, l.arr, l.arr]];
   return tr.s.slice(l.i, l.j + 1).map((x) => [x[0], arrT(x), stopT(x)]);
 }
 function legDest(l) {
+  if (l.dest) return placeName(l.dest);
   const tr = l.kind === 'r' ? railTrips.get(l.id) : trains.get(l.id);
   if (!tr) return '';
   return tr.ag ? placeName(tr.s[tr.s.length - 1][0]) : destination(tr);
@@ -1270,21 +1405,21 @@ function legColor(l) {
 function itineraryHtml(o) {
   const now = nowS();
   let h = `<div class="pop itin"><h3>${esc(trip.from.name)} → ${esc(trip.to.name)}</h3>
-    <div class="meta">${T('dep')} ${hhmm(o.dep)} · ${T('arrival')} ${hhmm(o.arr)} · ${Math.round((o.arr - o.dep) / 60)} min · ${o.legs.length > 1 ? T('oneTransfer') : T('direct')} · <span class="verdict sm ${verdict(o.dep, now).cls}">${verdict(o.dep, now).txt}</span></div><ol class="steps">`;
+    <div class="meta">${T('dep')} ${hhmm(o.dep)} · ${T('arrival')} ${hhmm(o.arr)} · ${Math.round((o.arr - o.dep) / 60)} min · ${xferTxt(o)} · <span class="verdict sm ${verdict(o.dep, now).cls}">${verdict(o.dep, now).txt}</span></div><ol class="steps">`;
   o.legs.forEach((l, k) => {
     const st = legStops(l);
     const mid = st.slice(1, -1);
     h += `<li class="stop board" style="--c:${legColor(l)}"><b class="tm">${hhmm(l.dep)}</b><span class="nm">${esc(placeName(l.from))}</span></li>
-      <li class="ride" style="--c:${legColor(l)}">${legBadge(l)} <span>${T('towards')} <b>${esc(legDest(l))}</b></span>
+      <li class="ride" style="--c:${legColor(l)}"><span class="act">${T('take')}</span> ${legBadge(l)} <span>${T('towards')} <b>${esc(legDest(l))}</b></span>${l.est ? ` <span class="est">${T('estimated')}</span>` : ''}
         ${mid.length ? `<details><summary>${T('stops', mid.length)}</summary><ul>${mid.map((x) => `<li><span>${hhmm(x[1])}</span> ${esc(placeName(x[0]))}</li>`).join('')}</ul></details>` : `<div class="muted">${T('noStop')}</div>`}</li>
-      <li class="stop ${k === o.legs.length - 1 ? 'end' : 'xfer'}" style="--c:${legColor(l)}"><b class="tm">${hhmm(l.arr)}</b><span class="nm">${esc(placeName(l.to))}</span></li>`;
+      <li class="stop ${k === o.legs.length - 1 ? 'end' : 'xfer'}" style="--c:${legColor(l)}"><b class="tm">${hhmm(l.arr)}</b><span class="nm">${k === o.legs.length - 1 ? T('arriveAt', esc(placeName(l.to))) : T('getOffAt', esc(placeName(l.to)))}</span></li>`;
     if (k < o.legs.length - 1) {
       const n = o.legs[k + 1];
-      const tt = Math.round(transferTime(l.to, n.from) / 60), wait = Math.round((n.dep - l.arr) / 60);
-      h += `<li class="change">⇄ ${l.to === n.from ? T('changeSame', wait) : T('changeWalk', placeName(n.from), tt, wait)}</li>`;
+      const tt = Math.round(transferTime(l.to, n.from) / 60), wait = Math.max(0, Math.round((n.dep - l.arr) / 60));
+      h += `<li class="change">⇄ ${l.to === n.from ? T('changeSame', wait) : placeName(l.to) === placeName(n.from) ? T('changeIn', tt, wait) : T('changeWalk', placeName(n.from), tt, wait)}</li>`;
     }
   });
-  h += `</ol><div class="actions"><button onclick="replayTrip()">${T('replay')}</button><button class="alt" onclick="followTrain()">${T('seeTrain')}</button></div></div>`;
+  h += `</ol>${o.legs.some((l) => l.est) ? `<p class="est-note">${T('estNote')}</p>` : ''}<div class="actions"><button onclick="replayTrip()">${T('replay')}</button><button class="alt" onclick="followTrain()">${T('seeTrain')}</button></div></div>`;
   return h;
 }
 
@@ -1304,7 +1439,7 @@ window.followTrain = () => {
   if (l.kind === 'm') { const g = group(l.r); if (!active.has(g)) { active.add(g); linesChanged(); } }
   else { const k = l.ag + ':' + l.routeId; if (!railActive.has(k)) { railActive.add(k); linesChanged(); } }
   clearTrip();
-  const tr = l.kind === 'm' ? trains.get(l.id) : null;
+  const tr = l.kind === 'm' && !l.est ? trains.get(l.id) : null;
   const p = places[l.from];
   map.flyTo({ center: tr && tr.shown ? tr.shown : [p.lon, p.lat], zoom: Math.max(map.getZoom(), 14.5), duration: 1200 });
   if (tr) setTimeout(() => openTrain(tr.id), 300);

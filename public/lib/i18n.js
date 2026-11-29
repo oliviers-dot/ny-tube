@@ -15,7 +15,7 @@ const I18N = {
     tripIntro: 'Choisis une station de départ et d\'arrivée (métro, LIRR ou Metro-North) : les prochains trains s\'affichent avec un compte à rebours, à partir des prévisions MTA en direct.',
     atPlatform: 'à quai', leaveIn: 'Pars dans {0} min', leaveNow: 'Pars maintenant', run: 'Cours !', tooLate: 'Trop juste',
     sameStation: 'Départ et arrivée sont la même station.', loadingPred: 'Chargement des prévisions MTA…',
-    noTrip: 'Aucun train direct ni avec une seule correspondance n\'est annoncé pour l\'instant entre ces deux stations.',
+    noTrip: 'Aucun itinéraire trouvé entre ces deux stations, même sur le réseau théorique.',
     nextCatch: 'Prochain train que tu peux attraper', arrival: 'arrivée', dep: 'Départ', minTrip: '{0} min de trajet',
     walkTo: 'Marche jusqu\'à la station :', departures: 'Départs suivants', oneTransfer: '1 corresp.', direct: 'direct',
     towards: 'direction', stops: '{0} arrêts intermédiaires', noStop: 'sans arrêt',
@@ -35,6 +35,9 @@ const I18N = {
     feedErr: '{0} flux en erreur ({1})', liveMta: 'Direct MTA', dataAge: 'données d\'il y a {0} s · {1} flux',
     alert: 'Alerte', alerts: '{0} alerte(s)', toggle: 'allumer / éteindre',
     allOn: 'tout allumer', allOff: 'tout éteindre', off: 'éteindre', lang: 'EN',
+    changeIn: 'Correspondance dans la station ({0} min à pied) · {1} min avant le train suivant',
+    transfers: '{0} corresp.', take: 'Prends', getOffAt: 'Descends à {0}', arriveAt: 'Arrivée à {0}', estimated: 'horaire estimé',
+    estNote: 'Une partie du trajet dépasse l\'horizon des prévisions MTA : ces horaires sont estimés d\'après le réseau théorique.',
   },
   en: {
     subway: 'subway', railCount: 'LIRR / MNR', movingCount: 'moving',
@@ -50,7 +53,7 @@ const I18N = {
     tripIntro: 'Pick a departure and an arrival station (subway, LIRR or Metro-North): the next trains appear with a countdown, from live MTA predictions.',
     atPlatform: 'boarding', leaveIn: 'Leave in {0} min', leaveNow: 'Leave now', run: 'Run!', tooLate: 'Too tight',
     sameStation: 'Departure and arrival are the same station.', loadingPred: 'Loading MTA predictions…',
-    noTrip: 'No direct train or one-transfer trip is announced between these two stations right now.',
+    noTrip: 'No route found between these two stations, even on the scheduled network.',
     nextCatch: 'Next train you can catch', arrival: 'arrives', dep: 'Departs', minTrip: '{0} min ride',
     walkTo: 'Walk to the station:', departures: 'Next departures', oneTransfer: '1 transfer', direct: 'direct',
     towards: 'towards', stops: '{0} stops in between', noStop: 'non-stop',
@@ -70,6 +73,9 @@ const I18N = {
     feedErr: '{0} feed(s) failing ({1})', liveMta: 'Live MTA', dataAge: 'data {0} s old · {1} feeds',
     alert: 'Alert', alerts: '{0} alert(s)', toggle: 'turn on / off',
     allOn: 'turn all on', allOff: 'turn all off', off: 'turn off', lang: 'FR',
+    changeIn: 'Transfer inside the station ({0} min walk) · {1} min until the next train',
+    transfers: '{0} transfer(s)', take: 'Take', getOffAt: 'Get off at {0}', arriveAt: 'Arrive at {0}', estimated: 'estimated time',
+    estNote: 'Part of this trip is beyond the MTA prediction horizon: those times are estimated from the scheduled network.',
   },
 };
 let LANG = (() => {
