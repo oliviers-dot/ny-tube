@@ -1087,6 +1087,7 @@ const placeName = (id) => (places[id] || {}).name || id;
 // Grand Central Madison (LIRR) sous Grand Central (MNR, métro) ; Broadway Junction ; Yankee Stadium ; Far Rockaway
 const LINKS = [['LIRR:349', 'MNR:1'], ['LIRR:349', '631'], ['LIRR:349', '723'], ['LIRR:349', '901'],
   ['LIRR:50', 'A51'], ['LIRR:50', 'L22'], ['LIRR:50', 'J27'], ['MNR:622', '414'], ['MNR:622', 'D11'], ['LIRR:65', 'H11']];
+const footLinks = new Map();
 const RENAME = { 'LIRR:349': 'Grand Central Madison' };
 const COMPLEX_NAME = { 'MNR:1': 'Grand Central' }; // métro 42 St + Metro-North + LIRR (Madison) sous un seul nom
 function buildComplexes() {
@@ -1112,6 +1113,19 @@ function buildComplexes() {
     join(a, b);
     const w = Math.round(150 + seglen([places[a].lon, places[a].lat], [places[b].lon, places[b].lat]) * M_LAT / 1.2);
     walkLink.set(a + '|' + b, w); walkLink.set(b + '|' + a, w);
+  }
+  // correspondances à pied entre stations proches mais non reliées (ex. 59 St (4/5/6) → Lexington Av/63 St (F)) :
+  // jusqu'à 500 m, 2 min de battement + la marche
+  const pl = Object.values(places);
+  for (let i = 0; i < pl.length; i++) for (let j = i + 1; j < pl.length; j++) {
+    const a = pl[i], b = pl[j];
+    if (Math.abs(a.lat - b.lat) > 0.005 || find(a.id) === find(b.id)) continue;
+    const d = seglen([a.lon, a.lat], [b.lon, b.lat]) * M_LAT;
+    if (d > 500) continue;
+    const w = 120 + walkSecs(d);
+    (footLinks.get(a.id) || footLinks.set(a.id, []).get(a.id)).push([b.id, w]);
+    (footLinks.get(b.id) || footLinks.set(b.id, []).get(b.id)).push([a.id, w]);
+    if (!walkLink.has(a.id + '|' + b.id)) { walkLink.set(a.id + '|' + b.id, w); walkLink.set(b.id + '|' + a.id, w); }
   }
   const groups = {};
   for (const id of Object.keys(places)) (groups[find(id)] = groups[find(id)] || []).push(id);
@@ -1197,6 +1211,10 @@ function csa(start, A, B) {
       const rt = r + transferTime(to, Y), cur = ready.get(Y);
       if (!cur || rt < cur.t) ready.set(Y, { t: rt, lab: L });
     }
+    for (const [Y, w] of footLinks.get(to) || []) {
+      const rt = r + w, cur = ready.get(Y);
+      if (!cur || rt < cur.t) ready.set(Y, { t: rt, lab: L });
+    }
   }
   if (!bestLab) return null;
   const legs = [];
@@ -1250,6 +1268,7 @@ function staticRoute(start, A, B) {
       for (const [p, pos] of stopPats.get(s) || []) if (pos < pats[p].stops.length - 1) push('r|' + p + '|' + pos, t + pats[p].wait, k, 'board');
       const c = complexOf[s];
       if (c) for (const Y of c.ids) if (Y !== s) push('f|' + Y, t + transferTime(s, Y), k, 'walk');
+      if (prev.get(k) && prev.get(k)[1] === 'alight') for (const [Y, w] of footLinks.get(s) || []) push('f|' + Y, t + w, k, 'walk');
     } else {
       const p = +parts[1], pos = +parts[2], P = pats[p];
       const s = P.stops[pos];
